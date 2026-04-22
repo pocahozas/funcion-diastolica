@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Ecocardiografía: Función Diastólica VI</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+        .result-card { border-left: 10px solid; }
+        .bg-normal { background-color: #d1fae5; color: #065f46; border-color: #10b981; }
+        .bg-elevated { background-color: #fee2e2; color: #991b1b; border-color: #ef4444; }
+        .bg-indeterminate { background-color: #fef3c7; color: #92400e; border-color: #f59e0b; }
+        .bg-grade1 { background-color: #fef3c7; color: #92400e; border-color: #f59e0b; }
+        .bg-grade2 { background-color: #ffedd5; color: #9a3412; border-color: #f97316; }
+        .bg-grade3 { background-color: #fee2e2; color: #991b1b; border-color: #ef4444; }
+        
+        .btn-toggle { transition: all 0.2s; border-width: 2px; }
+        .btn-active-yes { background-color: #ef4444; border-color: #ef4444; color: white; }
+        .btn-active-no { background-color: #1f2937; border-color: #1f2937; color: white; }
+        .btn-active-nd { background-color: #f59e0b; border-color: #f59e0b; color: white; }
+    </style>
+</head>
+<body class="bg-gray-100 min-h-screen pb-44">
+
+    <div class="max-w-2xl mx-auto bg-white min-h-screen shadow-2xl flex flex-col">
+        <!-- Header Principal -->
+        <header class="bg-red-600 p-6 text-white flex justify-between items-center shadow-lg">
+            <div>
+                <h1 class="text-2xl font-black tracking-tighter uppercase leading-none">LV Diastolic</h1>
+                <p class="text-[10px] font-bold opacity-80 uppercase tracking-widest mt-1">Algoritmo ASE/EACVI 2025</p>
+            </div>
+            <button onclick="toggleReferences()" class="h-10 w-10 bg-white/20 rounded-full flex items-center justify-center hover:bg-white/30 transition">
+                <span class="font-serif italic text-xl font-bold">i</span>
+            </button>
+        </header>
+
+        <!-- Contenido Dinámico -->
+        <main id="app-content" class="p-6 flex-grow">
+            <!-- Renderizado vía JS -->
+        </main>
+
+        <!-- Menú Desplegable Inferior (Fijo) -->
+        <footer class="fixed bottom-0 left-0 right-0 max-w-2xl mx-auto bg-white border-t border-gray-200 p-4 shadow-[0_-5px_20px_rgba(0,0,0,0.1)] z-20">
+            <div class="flex flex-col gap-3">
+                <div>
+                    <label class="text-[9px] font-black text-gray-400 uppercase tracking-widest block mb-1">Cambiar Escenario Clínico / Referencias</label>
+                    <select id="scenario-selector" onchange="handleScenarioChange(this.value)" class="w-full p-3 bg-gray-50 border border-gray-200 rounded-xl font-bold text-gray-700 text-sm focus:ring-2 focus:ring-red-500 outline-none transition-all">
+                        <option value="general">Población General (Algoritmo Estándar)</option>
+                        <option value="fa">Fibrilación Auricular (FA)</option>
+                        <option value="mac">Calcificación Anular Mitral (MAC)</option>
+                        <option value="htp">H. Pulmonar Pre-capilar</option>
+                        <option value="txc">Post-Trasplante Cardíaco</option>
+                        <option disabled>──────────</option>
+                        <option value="ref-sinus">Ref: Taquicardia Sinusal</option>
+                        <option value="ref-hcm">Ref: M. Hipertrófica</option>
+                        <option value="ref-rest">Ref: C. Restrictiva</option>
+                        <option value="ref-mr">Ref: Insuf. Mitral</option>
+                    </select>
+                </div>
+                
+                <div class="flex justify-between items-center px-1">
+                    <button onclick="goBack()" id="backBtn" class="text-[10px] font-black text-gray-400 uppercase tracking-wider flex items-center opacity-0 pointer-events-none transition hover:text-gray-600">
+                        ← Atrás
+                    </button>
+                    <button onclick="resetApp()" class="text-[10px] font-black text-red-500 uppercase tracking-wider hover:text-red-700">Reiniciar</button>
+                </div>
+
+                <!-- Créditos y Documentación -->
+                <div class="pt-3 border-t border-gray-100 flex flex-col items-center text-center">
+                    <p class="text-[9px] font-black text-gray-400 uppercase tracking-tight leading-tight mb-1">
+                        Dr. Carlos Gutiérrez Landaluce
+                    </p>
+                    <p class="text-[8px] font-bold text-gray-400 uppercase leading-tight max-w-[90%]">
+                        Basado en <a href="https://doi.org/10.1016/j.echo.2025.03.011" target="_blank" class="text-blue-500 hover:underline">Left Ventricular Diastolic Function guidelines of 2025 of American Society of Echocardiography</a>
+                    </p>
+                </div>
+            </div>
+        </footer>
+    </div>
+
+    <script>
+        let state = { view: 'general', step: 1, data: {}, history: [], result: null };
+
+        const appContent = document.getElementById('app-content');
+        const backBtn = document.getElementById('backBtn');
+        const selector = document.getElementById('scenario-selector');
+
+        function render() {
+            appContent.innerHTML = '';
+            backBtn.classList.toggle('opacity-0', state.history.length === 0);
+            backBtn.classList.toggle('pointer-events-none', state.history.length === 0);
+            selector.value = state.view.startsWith('ref-') ? state.view : (state.view.includes('_') ? state.view.split('_')[0] : state.view);
+
+            if (state.view === 'general') renderGeneral();
+            else if (state.view === 'fa') renderFA();
+            else if (state.view === 'mac') renderMAC();
+            else if (state.view === 'mac_step2') renderMAC2();
+            else if (state.view === 'htp') renderHTP();
+            else if (state.view === 'htp_step2') renderHTP2();
+            else if (state.view === 'txc') renderTxC();
+            else if (state.view === 'txc_step2') renderTxC2();
+            else if (state.view.startsWith('ref-')) renderReference(state.view.replace('ref-', ''));
+            else if (state.view === 'result') renderResult();
+            
+            window.scrollTo(0,0);
+        }
+
+        function handleScenarioChange(val) {
+            saveHistory();
+            state.view = val;
+            state.step = 1;
+            state.data = {};
+            render();
+        }
+
+        function saveHistory() { state.history.push(JSON.parse(JSON.stringify({view: state.view, step: state.step, data: state.data}))); }
+        function goBack() { if (state.history.length > 0) { const last = state.history.pop(); Object.assign(state, last); render(); } }
+        function resetApp() { state = { view: 'general', step: 1, data: {}, history: [], result: null }; render(); }
+        function setResult(type, lap, df) { state.result = { type, lap, df }; state.view = 'result'; render(); }
+
+        // --- ALGORITMO GENERAL ---
+        function renderGeneral() {
+            if (state.step === 1) {
+                appContent.innerHTML = `
+                    <h2 class="text-xl font-black text-gray-800 uppercase mb-6 tracking-tight">Criterios de Disfunción</h2>
+                    <div class="space-y-4">
+                        ${renderToggleCard("Velocidad e' reducida", "Septal ≤6, Lat ≤7 o Prom ≤6.5 cm/s", 'e')}
+                        ${renderToggleCard("E/e' promedio ≥14", "Relación Doppler tisular", 'ee')}
+                        
+                        <div class="p-5 border-2 border-gray-100 rounded-2xl ${state.data.tr !== undefined ? 'bg-gray-50' : ''}">
+                            <div class="mb-3">
+                                <span class="text-sm font-black text-gray-700 uppercase">Velocidad TR > 2.8 m/s</span>
+                            </div>
+                            <div class="flex gap-2">
+                                <button onclick="setVar('tr', true)" class="flex-1 py-4 rounded-xl font-black text-xs btn-toggle ${state.data.tr === true ? 'btn-active-yes' : 'bg-white text-gray-400 border-gray-100'}">SÍ</button>
+                                <button onclick="setVar('tr', false)" class="flex-1 py-4 rounded-xl font-black text-xs btn-toggle ${state.data.tr === false ? 'btn-active-no' : 'bg-white text-gray-400 border-gray-100'}">NO</button>
+                                <button onclick="setVar('tr', 'nd')" class="flex-1 py-4 rounded-xl font-black text-xs btn-toggle ${state.data.tr === 'nd' ? 'btn-active-nd' : 'bg-white text-gray-400 border-gray-100'}">N/D</button>
+                            </div>
+                        </div>
+
+                        <button onclick="processGeneralStep1()" class="w-full bg-red-600 text-white py-5 rounded-2xl font-black mt-6 shadow-xl uppercase tracking-widest text-sm disabled:opacity-20 transition-all active:scale-[0.98]"
+                            ${(state.data.e !== undefined && state.data.ee !== undefined && state.data.tr !== undefined) ? '' : 'disabled'}>Continuar</button>
+                    </div>
+                `;
+            } else if (state.step === 2) {
+                renderChoices("Relación E/A", "Analice el flujo mitral basal", [
+                    { l: "E/A ≤ 0.8", v: () => { saveHistory(); setResult('grade1', 'Normal', 'Disfunción Grado 1'); } },
+                    { l: "E/A > 0.8", v: () => { saveHistory(); state.step = 3; render(); } }
+                ]);
+            } else if (state.step === 3) {
+                renderChoices("Parámetros de Soporte", "¿Cumple ≥1? (LARS ≤18%, LAVi >34, VP S/D ≤0.67, IVRT ≤70ms)", [
+                    { l: "SÍ (Positivo)", v: () => { saveHistory(); state.step = 4; render(); } },
+                    { l: "NO (Negativo)", v: () => { saveHistory(); setResult('grade1', 'Normal', 'Disfunción Grado 1'); } }
+                ]);
+            } else if (state.step === 4) {
+                renderChoices("Gradación Final", "Según patrón de flujo diastólico", [
+                    { l: "E/A < 2", v: () => { saveHistory(); setResult('grade2', 'Elevada (Mod)', 'Disfunción Grado 2'); } },
+                    { l: "E/A ≥ 2", v: () => { saveHistory(); setResult('grade3', 'Elevada (Sev)', 'Disfunción Grado 3'); } }
+                ]);
+            }
+        }
+
+        function processGeneralStep1() {
+            saveHistory();
+            if (state.data.tr === 'nd') {
+                state.step = 3; 
+            } else {
+                const count = (state.data.e?1:0) + (state.data.ee?1:0) + (state.data.tr?1:0);
+                if (count === 0) setResult('normal', 'Normal', 'F. Diastólica Normal');
+                else if (state.data.e && !state.data.ee && !state.data.tr) state.step = 2;
+                else if (count === 3) state.step = 4;
+                else state.step = 3;
+            }
+            render();
+        }
+
+        // --- OTROS ESCENARIOS ---
+        function renderFA() {
+            renderStepTemplate("Criterios en FA", [
+                { k: 'e100', t: "E Mitral ≥ 100 cm/s", s: "" },
+                { k: 'ee11', t: "E/e' Septal > 11", s: "" },
+                { k: 'tr28', t: "TR > 2.8 m/s", s: "" },
+                { k: 'dt160', t: "DT ≤ 160 ms", s: "" }
+            ], () => {
+                const count = (state.data.e100?1:0) + (state.data.ee11?1:0) + (state.data.tr28?1:0) + (state.data.dt160?1:0);
+                saveHistory();
+                if (count <= 1) setResult('normal', 'Normal', 'Normal LAP');
+                else if (count >= 3) setResult('elevated', 'Elevada', 'Elevated LAP');
+                else setResult('indeterminate', 'Indeterminada', 'LAP Indeterminada');
+            });
+        }
+
+        function renderMAC() {
+            renderChoices("MAC: Patrón E/A", "Calcificación anular mitral", [
+                { l: "E/A < 0.8", v: () => { saveHistory(); setResult('normal', 'Normal', 'Normal LAP'); } },
+                { l: "E/A 0.8 - 1.8", v: () => { saveHistory(); state.view = 'mac_step2'; render(); } },
+                { l: "E/A > 1.8", v: () => { saveHistory(); setResult('elevated', 'Elevada', 'Elevated LAP'); } }
+            ]);
+        }
+        function renderMAC2() {
+            renderChoices("Criterio IVRT", "Diferenciación en MAC", [
+                { l: "IVRT ≥ 80 ms", v: () => { saveHistory(); setResult('normal', 'Normal', 'Normal LAP'); } },
+                { l: "IVRT < 80 ms", v: () => { saveHistory(); setResult('elevated', 'Elevada', 'Elevated LAP'); } }
+            ]);
+        }
+
+        function renderHTP() {
+            renderChoices("H. Pulmonar Pre-capilar", "Criterios Iniciales", [
+                { l: "E/A ≤ 0.8 y E ≤ 50 cm/s", v: () => { saveHistory(); setResult('normal', 'Normal', 'Normal LAP'); } },
+                { l: "E/A 0.8 - 2.0", v: () => { saveHistory(); state.view = 'htp_step2'; render(); } },
+                { l: "E/A ≥ 2.0 con e' baja", v: () => { saveHistory(); setResult('elevated', 'Elevada', 'Elevated LAP'); } }
+            ]);
+        }
+        function renderHTP2() {
+            renderChoices("Strain Auricular (LARS)", "Desempate en HTP", [
+                { l: "LARS > 18%", v: () => { saveHistory(); setResult('normal', 'Normal', 'Normal LAP'); } },
+                { l: "LARS ≤ 18%", v: () => { saveHistory(); setResult('elevated', 'Elevada', 'Elevated LAP'); } }
+            ]);
+        }
+
+        function renderTxC() {
+            renderChoices("Post-Trasplante", "Relación E/e'", [
+                { l: "E/e' promedio < 7", v: () => { saveHistory(); setResult('normal', 'Normal', 'Normal LAP'); } },
+                { l: "E/e' promedio 7 - 14", v: () => { saveHistory(); state.view = 'txc_step2'; render(); } },
+                { l: "E/e' promedio > 14", v: () => { saveHistory(); setResult('elevated', 'Elevada', 'Elevated LAP'); } }
+            ]);
+        }
+        function renderTxC2() {
+            renderChoices("Parámetros Adicionales", "E/SRivr o TR", [
+                { l: "E/SRivr ≤ 200 / TR ≤ 2.8", v: () => { saveHistory(); setResult('normal', 'Normal', 'Normal LAP'); } },
+                { l: "E/SRivr > 200 / TR > 2.8", v: () => { saveHistory(); setResult('elevated', 'Elevada', 'Elevated LAP'); } }
+            ]);
+        }
+
+        // --- AUXILIARES UI ---
+        function renderToggleCard(t, s, k) {
+            return `
+                <div class="p-5 border-2 border-gray-100 rounded-2xl ${state.data[k] !== undefined ? 'bg-gray-50' : ''} transition-all">
+                    <div class="mb-3">
+                        <span class="text-sm font-black text-gray-700 uppercase">${t}</span>
+                        <p class="text-[10px] text-gray-400 font-bold uppercase tracking-tighter">${s}</p>
+                    </div>
+                    <div class="flex gap-2">
+                        <button onclick="setVar('${k}', true)" class="flex-1 py-4 rounded-xl font-black text-xs btn-toggle ${state.data[k] === true ? 'btn-active-yes' : 'bg-white text-gray-400 border-gray-100'}">SÍ</button>
+                        <button onclick="setVar('${k}', false)" class="flex-1 py-4 rounded-xl font-black text-xs btn-toggle ${state.data[k] === false ? 'btn-active-no' : 'bg-white text-gray-400 border-gray-100'}">NO</button>
+                    </div>
+                </div>
+            `;
+        }
+
+        function renderChoices(title, sub, options) {
+            appContent.innerHTML = `
+                <h2 class="text-xl font-black text-gray-800 uppercase mb-2 tracking-tight">${title}</h2>
+                <p class="text-xs text-gray-400 font-bold uppercase mb-8">${sub}</p>
+                <div class="space-y-4">
+                    ${options.map(opt => `
+                        <button onclick="(${opt.v})()" class="w-full p-6 border-2 border-gray-100 rounded-2xl text-left hover:border-red-500 hover:bg-red-50 transition-all active:scale-[0.97]">
+                            <span class="font-black text-gray-700 uppercase">${opt.l}</span>
+                        </button>
+                    `).join('')}
+                </div>
+            `;
+        }
+
+        function renderStepTemplate(title, questions, onNext) {
+            appContent.innerHTML = `
+                <h2 class="text-xl font-black text-gray-800 uppercase mb-6 tracking-tight">${title}</h2>
+                <div class="space-y-4">
+                    ${questions.map(q => renderToggleCard(q.t, q.s, q.k)).join('')}
+                    <button onclick="(${onNext})()" class="w-full bg-red-600 text-white py-5 rounded-2xl font-black mt-6 uppercase tracking-widest text-sm disabled:opacity-20 shadow-lg"
+                        ${questions.every(q => state.data[q.k] !== undefined) ? '' : 'disabled'}>Calcular Resultado</button>
+                </div>
+            `;
+        }
+
+        function renderReference(id) {
+            const refs = {
+                'sinus': { t: 'Taquicardia Sinusal', items: ['Llenado predominante E con FE↓', 'IVRT ≤ 70 ms', 'Fracción sistólica VP ≤ 40%', 'E/e\' promedio > 14'] },
+                'hcm': { t: 'M. Hipertrófica', items: ['E/e\' promedio > 14', 'Ar-A ≥ 30 ms', 'TR > 2.8 m/s', 'LAVi > 34 mL/m²'] },
+                'rest': { t: 'C. Restrictiva', items: ['E/e\' promedio > 14', 'DT < 140 ms', 'E/A > 2.5', 'IVRT < 50 ms'] },
+                'mr': { t: 'Insuf. Mitral', items: ['IVRT < 60 ms', 'Ar-A ≥ 30 ms', 'E/e\' > 14 (si FE↓)'] }
+            };
+            const data = refs[id] || {t: 'Referencia', items: []};
+            appContent.innerHTML = `
+                <h2 class="text-xl font-black text-gray-800 uppercase mb-6 tracking-tight">${data.t}</h2>
+                <div class="space-y-3">
+                    ${data.items.map(item => `<div class="p-5 bg-gray-50 border border-gray-100 rounded-2xl text-sm font-bold text-gray-600 uppercase tracking-tight">• ${item}</div>`).join('')}
+                </div>
+            `;
+        }
+
+        function renderResult() {
+            const res = state.result;
+            let theme = res.type === 'normal' ? 'bg-normal' : (res.type.includes('grade') ? `bg-${res.type}` : 'bg-indeterminate');
+            appContent.innerHTML = `
+                <div class="result-card p-10 rounded-[40px] ${theme} shadow-inner text-center">
+                    <span class="text-[10px] uppercase font-black opacity-50 block mb-2">Conclusión Diagnóstica</span>
+                    <h2 class="text-3xl font-black mb-8 uppercase leading-tight tracking-tighter">${res.df}</h2>
+                    <div class="bg-white/40 p-6 rounded-3xl border border-black/5">
+                        <span class="text-[9px] uppercase font-black opacity-50 block mb-1">Presión LAP Estimada</span>
+                        <div class="text-3xl font-black">${res.lap}</div>
+                    </div>
+                </div>
+                <button onclick="resetApp()" class="w-full mt-10 py-6 bg-gray-900 text-white rounded-3xl font-black shadow-2xl uppercase tracking-[0.2em] text-xs transition-all active:scale-[0.98]">Nueva Evaluación</button>
+            `;
+        }
+
+        function setVar(k, v) { state.data[k] = v; render(); }
+        function toggleReferences() { 
+            const s = document.getElementById('scenario-selector');
+            s.focus();
+            s.scrollIntoView({ behavior: 'smooth' });
+        }
+
+        render();
+    </script>
+</body>
+</html>
